@@ -26,8 +26,8 @@ TOKEN = re.compile(r"@@(file|snip):(.+?)@@")
 def render_block(path: str, lines: list[str]) -> str:
     body = html.escape("\n".join(lines).rstrip("\n"))
     return (
-        f'<figure class="code"><figcaption>{html.escape(path)}</figcaption>'
-        f"<pre><code>{body}</code></pre></figure>"
+        f'<details class="code" open><summary>{html.escape(path)}</summary>'
+        f"<pre><code>{body}</code></pre></details>"
     )
 
 
