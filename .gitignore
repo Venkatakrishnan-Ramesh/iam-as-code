@@ -1,0 +1,15 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+plan.bin
+plan.json
+*.tfvars
+!*.tfvars.example
+override.tf
+override.tf.json
+__pycache__/
+.checkov*/
+modules/**/.terraform.lock.hcl
+policy/fixtures/**/.terraform.lock.hcl

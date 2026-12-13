@@ -1,0 +1,9 @@
+framework:
+  - terraform
+directory:
+  - modules
+  - examples
+quiet: true
+compact: true
+skip-path:
+  - policy/fixtures

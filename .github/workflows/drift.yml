@@ -1,0 +1,37 @@
+name: drift
+
+# Detects IAM that changed outside Terraform. Needs real state and cloud access,
+# so it is OFF until you opt in by setting repository variables:
+#   DRIFT_ENABLED=true, DRIFT_DIR=<root module dir with a configured backend>
+# plus DRIFT_AWS_ROLE_ARN (AWS, via OIDC) and/or DRIFT_GCP_WIF_PROVIDER +
+# DRIFT_GCP_SERVICE_ACCOUNT (GCP, via Workload Identity). Use a READ-ONLY role.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  drift:
+    if: vars.DRIFT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - if: vars.DRIFT_AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DRIFT_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.DRIFT_AWS_REGION || 'eu-west-1' }}
+      - if: vars.DRIFT_GCP_WIF_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.DRIFT_GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.DRIFT_GCP_SERVICE_ACCOUNT }}
+      - run: scripts/drift-check.sh "${{ vars.DRIFT_DIR }}"
