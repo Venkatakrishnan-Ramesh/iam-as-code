@@ -1,5 +1,7 @@
 # iam-as-code
 
+[![ci](https://github.com/Venkatakrishnan-Ramesh/iam-as-code/actions/workflows/ci.yml/badge.svg)](https://github.com/Venkatakrishnan-Ramesh/iam-as-code/actions/workflows/ci.yml) · [Learning guide](https://venkatakrishnan-ramesh.github.io/iam-as-code/)
+
 Terraform modules for least-privilege IAM on **AWS** and **GCP**, with the guardrails enforced by
 tests and CI instead of code review alone.
 
@@ -110,7 +112,7 @@ the GCP escalation-role list is a denylist and will not cover every dangerous ro
 
 ## Learn it
 
-A detailed walkthrough lives in [`docs/`](docs/index.html) and is published with GitHub Pages: IAM concepts, every module explained line by line, how the tests and the policy gate work, mistakes made while building, and hands-on exercises. Rebuild it with `make docs`; CI fails if it is stale.
+**[Read the guide: venkatakrishnan-ramesh.github.io/iam-as-code](https://venkatakrishnan-ramesh.github.io/iam-as-code/)**. The walkthrough source lives in [`docs/`](docs) and is published with GitHub Pages: IAM concepts, every module explained line by line, how the tests and the policy gate work, mistakes made while building, and hands-on exercises. Rebuild it with `make docs`; CI fails if it is stale.
 
 ## Layout
 
