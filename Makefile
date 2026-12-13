@@ -1,7 +1,7 @@
 MODULES := $(wildcard modules/aws/*) $(wildcard modules/gcp/*)
 ROOTS   := $(MODULES) examples/aws examples/gcp
 
-.PHONY: all fmt validate lint scan test policy ci
+.PHONY: all fmt validate lint scan test policy docs docs-check ci
 all: ci
 
 fmt:
@@ -32,4 +32,10 @@ policy:
 	python3 -m unittest discover -s policy/tests
 	scripts/policy-gate.sh
 
-ci: fmt validate lint scan test policy
+docs:
+	python3 docs/build.py
+
+docs-check:
+	python3 docs/build.py --check
+
+ci: fmt validate lint scan test policy docs-check

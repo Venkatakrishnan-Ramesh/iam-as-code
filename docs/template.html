@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iam-as-code: a field guide to least-privilege IAM in Terraform</title>
+<meta name="description" content="A detailed walkthrough of iam-as-code: AWS and GCP least-privilege IAM modules, Terraform plan-assertion tests, a policy-as-code gate and CI, explained from first principles.">
+<style>
+:root {
+  --paper: #f6f1e7; --paper-2: #ece5d6; --ink: #1d1b16; --ink-2: #4b473d;
+  --accent: #1f5f4a; --accent-2: #2f8a6c; --warn: #b3441f; --rule: #d6ccb6;
+  --code-bg: #1b1d1f; --code-ink: #e9e6dc; --code-cap: #2a2d30;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --measure: 70ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14130f; --paper-2: #1d1b15; --ink: #ece6d6; --ink-2: #b4ad9a;
+    --accent: #6fcaa5; --accent-2: #8fe0be; --warn: #ff8a5c; --rule: #3a362b;
+    --code-bg: #0c0d0e; --code-cap: #1a1c1e;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1.0625rem/1.65 var(--serif); }
+a { color: var(--accent); text-underline-offset: .18em; }
+a:hover { color: var(--accent-2); }
+a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 3px; border-radius: 2px; }
+
+.hero { padding: clamp(3rem, 8vw, 7rem) 1.5rem 2.5rem; border-bottom: 2px solid var(--ink); background:
+  linear-gradient(135deg, transparent 0 60%, var(--paper-2) 60% 100%); }
+.hero-inner { max-width: 62rem; margin: 0 auto; }
+.kicker { font: .8rem/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(2.4rem, 6.5vw, 5.2rem); line-height: .98; margin: .6rem 0 1rem; letter-spacing: -.02em; font-weight: 700; }
+h1 em { font-style: italic; color: var(--accent); }
+.lede { font-size: clamp(1.15rem, 2.2vw, 1.5rem); max-width: 40ch; color: var(--ink-2); margin: 0; }
+.meta { margin-top: 1.6rem; font: .85rem/1.5 var(--mono); color: var(--ink-2); display: flex; gap: 1.2rem; flex-wrap: wrap; }
+
+.layout { max-width: 74rem; margin: 0 auto; padding: 2rem 1.5rem 6rem; display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3.5rem; }
+nav.toc { position: sticky; top: 1.5rem; align-self: start; max-height: calc(100vh - 3rem); overflow: auto; font: .88rem/1.35 var(--mono); }
+nav.toc p { margin: 0 0 .6rem; letter-spacing: .12em; text-transform: uppercase; font-size: .72rem; color: var(--ink-2); }
+nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+nav.toc li { counter-increment: s; }
+nav.toc a { display: block; padding: .38rem .6rem; text-decoration: none; color: var(--ink-2); border-left: 3px solid var(--rule); }
+nav.toc a::before { content: counter(s, decimal-leading-zero) "  "; color: var(--accent); }
+nav.toc a:hover { color: var(--ink); border-left-color: var(--accent-2); background: var(--paper-2); }
+nav.toc a.on { color: var(--ink); border-left-color: var(--accent); background: var(--paper-2); font-weight: 700; }
+
+main { max-width: var(--measure); }
+section { margin-bottom: 4.5rem; }
+h2 { font-size: clamp(1.8rem, 3.4vw, 2.5rem); line-height: 1.1; margin: 0 0 1rem; letter-spacing: -.01em; border-top: 3px solid var(--ink); padding-top: 1rem; }
+h2 .num { font: .9rem/1 var(--mono); color: var(--accent); display: block; margin-bottom: .5rem; letter-spacing: .1em; }
+h3 { font-size: 1.3rem; margin: 2.2rem 0 .5rem; }
+h3 code, h2 code { font-size: .85em; }
+p, li { max-width: var(--measure); }
+code { font: .86em var(--mono); background: var(--paper-2); padding: .08em .35em; border-radius: 3px; }
+ul, ol { padding-left: 1.3rem; }
+li { margin: .3rem 0; }
+
+.callout { border-left: 5px solid var(--accent); background: var(--paper-2); padding: .9rem 1.2rem; margin: 1.5rem 0; }
+.callout.warn { border-left-color: var(--warn); }
+.callout b.t { display: block; font: .75rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: .4rem; }
+.callout.warn b.t { color: var(--warn); }
+.callout p { margin: .3rem 0; }
+
+figure.code { margin: 1.3rem 0 1.8rem; background: var(--code-bg); border-radius: 6px; overflow: hidden; box-shadow: 6px 6px 0 var(--rule); max-width: 100%; }
+figure.code figcaption { font: .75rem/1 var(--mono); padding: .6rem .9rem; background: var(--code-cap); color: #9ba39d; letter-spacing: .04em; }
+figure.code pre { margin: 0; padding: 1rem 1.1rem; overflow-x: auto; font: .82rem/1.55 var(--mono); }
+figure.code code { background: none; padding: 0; color: var(--code-ink); font-size: .82rem; line-height: 1.55; tab-size: 2; }
+pre.term { margin: 1.2rem 0; padding: 1rem 1.1rem; background: var(--code-bg); color: var(--code-ink); border-radius: 6px; overflow-x: auto; font: .82rem/1.55 var(--mono); }
+pre.term .c { color: #7f8a83; }
+
+table { width: 100%; border-collapse: collapse; margin: 1.3rem 0; font-size: .95rem; }
+th, td { text-align: left; vertical-align: top; padding: .55rem .7rem; border-bottom: 1px solid var(--rule); }
+th { font: .72rem/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); border-bottom: 2px solid var(--ink); }
+tbody tr:hover { background: var(--paper-2); }
+.tablewrap { overflow-x: auto; max-width: 100%; }
+
+figure.diagram { margin: 1.8rem 0; padding: 1rem; border: 2px solid var(--ink); background: var(--paper); }
+figure.diagram svg { width: 100%; height: auto; display: block; }
+figure.diagram figcaption { font: .85rem/1.4 var(--mono); color: var(--ink-2); margin-top: .7rem; }
+svg text { font-family: var(--mono); fill: var(--ink); }
+svg .lane { fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.5; }
+svg .arrow { stroke: var(--accent); stroke-width: 2; fill: none; marker-end: url(#ah); }
+svg .arrow.bad { stroke: var(--warn); }
+svg .dim { fill: var(--ink-2); }
+
+details { border: 1px solid var(--rule); margin: 1rem 0; padding: .2rem 1rem; background: var(--paper); }
+details[open] { border-color: var(--accent); }
+summary { cursor: pointer; font-weight: 700; padding: .6rem 0; }
+.qa dt { font-weight: 700; margin-top: 1.2rem; }
+.qa dd { margin: .2rem 0 0; }
+footer { border-top: 2px solid var(--ink); padding: 2rem 1.5rem 4rem; text-align: center; color: var(--ink-2); font: .85rem/1.6 var(--mono); }
+
+@media (max-width: 62rem) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  nav.toc { position: static; max-height: none; border: 1px solid var(--rule); padding: 1rem; }
+  nav.toc ol { columns: 2; }
+}
+@media (max-width: 36rem) { nav.toc ol { columns: 1; } body { font-size: 1rem; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="kicker">Field guide &middot; Terraform &middot; AWS &middot; GCP</div>
+    <h1>iam-as-<em>code</em></h1>
+    <p class="lede">Least-privilege IAM, written as Terraform, and defended by tests that fail when someone writes a wildcard.</p>
+    <div class="meta">
+      <span>Source: <a href="https://github.com/Venkatakrishnan-Ramesh/iam-as-code">github.com/Venkatakrishnan-Ramesh/iam-as-code</a></span>
+      <span>Code excerpts on this page are pulled from the repo at build time.</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <p>Contents</p>
+  <ol>
+    <li><a href="#why">Why this exists</a></li>
+    <li><a href="#primer">IAM in ten minutes</a></li>
+    <li><a href="#map">The map</a></li>
+    <li><a href="#aws-role">AWS: the role module</a></li>
+    <li><a href="#aws-more">AWS: boundary and provider</a></li>
+    <li><a href="#gcp">GCP modules</a></li>
+    <li><a href="#tests">terraform test</a></li>
+    <li><a href="#gate">The policy gate</a></li>
+    <li><a href="#static">fmt, validate, tflint, checkov</a></li>
+    <li><a href="#ci">CI and drift</a></li>
+    <li><a href="#threats">Threat model</a></li>
+    <li><a href="#lessons">What went wrong while building</a></li>
+    <li><a href="#limits">What this does not prove</a></li>
+    <li><a href="#practice">Hands-on exercises</a></li>
+    <li><a href="#glossary">Glossary and reading</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<section id="why">
+<h2><span class="num">01</span>Why this exists</h2>
+<p>Most cloud breaches that involve identity are not clever. A role has <code>Action: "*"</code> because that made the deploy work at 6pm on a Friday. A CI job holds a long-lived access key that sits in a settings page for three years. A trust policy says "anyone in this account", and the account has four hundred principals.</p>
+<p>This repo tries to make the safe way the easy way, in three layers:</p>
+<ol>
+  <li><b>Modules that cannot express the dangerous thing.</b> Ask for <code>s3:*</code> and Terraform refuses at plan time, with a message that tells you what to do instead.</li>
+  <li><b>Tests that prove the refusals work.</b> If someone loosens a rule, a test goes red.</li>
+  <li><b>A gate that does not trust the modules.</b> It reads the final plan and rejects bad IAM no matter how it was produced, including IAM written by hand with no module at all.</li>
+</ol>
+<p>It also runs without paying for anything. There is no AWS account or GCP project behind the tests. That constraint shaped several design choices you will see below, and it is a good lesson in itself: how much of infrastructure code can you verify before any cloud exists?</p>
+<div class="callout"><b class="t">Honest status</b><p>The modules are tested with mocked providers and offline plans. They have never been applied to a real account by this repo. Everything below tells you what that does and does not prove.</p></div>
+</section>
+
+<section id="primer">
+<h2><span class="num">02</span>IAM in ten minutes</h2>
+<p>You need six ideas. Everything else in the repo is an application of them.</p>
+
+<h3>1. A permission is four things</h3>
+<p>Who (<b>principal</b>) may do what (<b>action</b>) to which thing (<b>resource</b>) under what circumstances (<b>condition</b>). Least privilege means shrinking each of the four. Wildcards in the action or resource shrink nothing.</p>
+
+<h3>2. AWS has two different policies on a role</h3>
+<ul>
+  <li><b>Identity policy</b>: what the role is allowed to do once you are in it. Attached to the role.</li>
+  <li><b>Trust policy</b> (<code>assume_role_policy</code>): who is allowed to become the role. Its principal is the <i>caller</i>, not the role. Mixing these up is the single most common IAM confusion.</li>
+</ul>
+
+<h3>3. A permissions boundary is a ceiling, not a grant</h3>
+<p>A boundary never gives permissions. The effective permissions are the <i>intersection</i> of the identity policy and the boundary. An explicit <code>Deny</code> beats every <code>Allow</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 240" role="img" aria-labelledby="d1t">
+  <title id="d1t">Two overlapping circles: identity policy and boundary. Only the overlap is effective.</title>
+  <circle cx="260" cy="112" r="95" fill="var(--accent)" fill-opacity=".18" stroke="var(--accent)" stroke-width="2"/>
+  <circle cx="360" cy="112" r="95" fill="var(--warn)" fill-opacity=".18" stroke="var(--warn)" stroke-width="2"/>
+  <text x="215" y="108" text-anchor="middle" font-size="12">identity</text><text x="215" y="125" text-anchor="middle" font-size="12">policy</text>
+  <text x="408" y="108" text-anchor="middle" font-size="12">permissions</text><text x="408" y="125" text-anchor="middle" font-size="12">boundary</text>
+  <text x="310" y="117" text-anchor="middle" font-size="12" font-weight="700">effective</text>
+  <text x="320" y="228" text-anchor="middle" class="dim" font-size="12">An explicit Deny anywhere removes the permission from the overlap too.</text>
+</svg>
+<figcaption>Effective permission = identity policy &cap; boundary, minus any explicit Deny.</figcaption>
+</figure>
+
+<h3>4. Long-lived keys are the thing to avoid</h3>
+<p>An access key or service account key is a password that never expires unless you rotate it. Anyone who copies it is you. The modern alternative is <b>federation</b>: the workload proves who it is with a short-lived signed token, and the cloud swaps it for short-lived credentials.</p>
+
+<h3>5. How GitHub Actions federates (OIDC)</h3>
+<p>GitHub acts as an identity provider. Each workflow run can ask GitHub for a signed JWT. The token carries <b>claims</b>: <code>sub</code> (who), <code>aud</code> (who the token is for), <code>repository</code>, <code>ref</code>. The cloud checks the signature against GitHub's public keys and then checks the claims against <i>your</i> rules. If your rules are loose, any repository on GitHub can assume your role. So the rules are the entire security story.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-labelledby="d2t">
+  <title id="d2t">Sequence: workflow requests a token from GitHub, presents it to the cloud security token service, which checks claims against the trust policy and returns short-lived credentials.</title>
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--accent)"/></marker></defs>
+  <rect class="lane" x="10" y="10" width="170" height="40"/><text x="95" y="35" text-anchor="middle" font-size="13">Workflow job</text>
+  <rect class="lane" x="215" y="10" width="170" height="40"/><text x="300" y="35" text-anchor="middle" font-size="13">GitHub OIDC</text>
+  <rect class="lane" x="420" y="10" width="170" height="40"/><text x="505" y="35" text-anchor="middle" font-size="13">Cloud STS</text>
+  <rect class="lane" x="595" y="10" width="155" height="40"/><text x="672" y="35" text-anchor="middle" font-size="13">Role / SA</text>
+  <g stroke="var(--rule)" stroke-dasharray="4 4"><line x1="95" y1="50" x2="95" y2="320"/><line x1="300" y1="50" x2="300" y2="320"/><line x1="505" y1="50" x2="505" y2="320"/><line x1="672" y1="50" x2="672" y2="320"/></g>
+  <path class="arrow" d="M95 85 L295 85"/><text x="105" y="76" font-size="12">1 request token (aud)</text>
+  <path class="arrow" d="M300 125 L100 125"/><text x="110" y="116" font-size="12">2 signed JWT: sub, repo, ref</text>
+  <path class="arrow" d="M95 170 L500 170"/><text x="130" y="161" font-size="12">3 present JWT, ask for role</text>
+  <path class="arrow" d="M505 210 L668 210"/><text x="520" y="201" font-size="12">4 check claims vs trust</text>
+  <path class="arrow" d="M505 255 L100 255"/><text x="150" y="246" font-size="12">5 short-lived credentials</text>
+  <text x="95" y="300" font-size="12" class="dim">Step 4 is where wildcards in sub would let strangers in.</text>
+</svg>
+<figcaption>No secret is stored in GitHub. The only thing standing between a stranger and your role is step 4.</figcaption>
+</figure>
+
+<h3>6. GCP says it differently</h3>
+<p>GCP does not have per-role trust policies. Instead you grant roles <i>to members</i> on <i>resources</i> (a project, a bucket, a service account). Federation uses a <b>workload identity pool</b> and a <b>provider</b> with an <code>attribute_condition</code>, and then you let the federated identity impersonate a <b>service account</b> by granting <code>roles/iam.workloadIdentityUser</code> on it. Primitive roles (<code>owner</code>, <code>editor</code>, <code>viewer</code>) are the GCP equivalent of <code>*</code>.</p>
+</section>
+
+<section id="map">
+<h2><span class="num">03</span>The map</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Path</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>modules/aws/least-privilege-role</code></td><td>Role + policy. Three trust modes: named principals, services, GitHub OIDC.</td></tr>
+<tr><td><code>modules/aws/permissions-boundary</code></td><td>The ceiling policy: allow list, escalation denies, optional region lock.</td></tr>
+<tr><td><code>modules/aws/github-oidc-provider</code></td><td>The one-per-account OIDC provider for GitHub.</td></tr>
+<tr><td><code>modules/gcp/service-account</code></td><td>Service account, role bindings, impersonation grants, never keys.</td></tr>
+<tr><td><code>modules/gcp/workload-identity-github</code></td><td>Pool, provider with attribute condition, per-repo impersonation bindings.</td></tr>
+<tr><td><code>*/tests/*.tftest.hcl</code></td><td>Plan-assertion tests for each module.</td></tr>
+<tr><td><code>examples/aws</code>, <code>examples/gcp</code></td><td>Realistic compositions, planned offline in CI.</td></tr>
+<tr><td><code>policy/check_plan.py</code></td><td>The policy gate over plan JSON, with unit tests and a bad fixture.</td></tr>
+<tr><td><code>scripts/</code></td><td><code>plan-json.sh</code>, <code>policy-gate.sh</code>, <code>drift-check.sh</code>.</td></tr>
+<tr><td><code>.github/workflows/</code></td><td><code>ci.yml</code> on every push, <code>drift.yml</code> on a schedule (opt-in).</td></tr>
+</tbody></table></div>
+<p>A good reading order: the role module, its test file, then the policy gate, then CI. The rest repeats the same ideas on other resources.</p>
+</section>
+
+<section id="aws-role">
+<h2><span class="num">04</span>AWS: the role module</h2>
+<p><code>aws/least-privilege-role</code> is the heart of the AWS side. One module supports three ways of trusting a caller, so there is a single place where the rules live instead of three copies that drift apart.</p>
+
+<h3>Refusing bad input: variable validation</h3>
+<p>Terraform lets a variable carry <code>validation</code> blocks. They run at plan time, before anything is created, and the <code>error_message</code> is your chance to teach. Here is the policy input:</p>
+@@snip:modules/aws/least-privilege-role/variables.tf|variable "statements" {|}@@
+<p>Four validations, four ideas. Actions must match <code>service:Action</code> with no <code>*</code> anywhere, so <code>s3:*</code> and <code>s3:Get*</code> are both refused. Resources cannot be a bare <code>*</code> or <code>arn:...:*</code>. Every <code>sid</code> is alphanumeric because IAM requires it. And there must be at least one statement.</p>
+<div class="callout"><b class="t">Design choice</b><p>Banning <i>all</i> wildcards, including <code>s3:Get*</code>, is stricter than AWS requires. It forces you to list the exact actions the role uses, which is the actual definition of least privilege. If that is too painful for your team, the regex is one line to loosen, and the tests tell you what you gave up.</p></div>
+
+<h3>Trust: refusing the lazy defaults</h3>
+@@snip:modules/aws/least-privilege-role/variables.tf|variable "trusted_principals" {|}@@
+<p>Three rules: no wildcards, AWS principals must be <i>role or user ARNs</i> (so <code>arn:aws:iam::123456789012:root</code>, which means "anyone in that account who has sts:AssumeRole", is refused), and service principals must look like <code>something.amazonaws.com</code>.</p>
+@@snip:modules/aws/least-privilege-role/variables.tf|variable "github_oidc" {|}@@
+<p>For GitHub, <code>subjects</code> must be exact <code>sub</code> claims. The regex accepts <code>repo:owner/name:ref:refs/heads/main</code>, a tag, an <code>environment:</code>, or <code>pull_request</code>, and nothing containing <code>*</code>.</p>
+<div class="callout warn"><b class="t">Know the sharp edge</b><p>A <code>pull_request</code> subject lets <i>any</i> pull request workflow in that repo assume the role, including one from a branch that changed the workflow file. Use it only for read-only roles.</p></div>
+
+<h3>Building the JSON: three Terraform tricks</h3>
+<p>The module renders policies with <code>jsonencode</code> rather than the more common <code>aws_iam_policy_document</code> data source. That is deliberate: under a mocked provider, data sources return random placeholder strings, so a test could not read the real policy. <code>jsonencode</code> produces the real JSON at plan time, which makes it assertable. (Section 07 shows the tests.)</p>
+<p><b>Trick 1: leave a key out entirely when it is empty.</b> IAM dislikes <code>"Condition": {}</code>. Terraform's conditional operator cannot return two different object shapes, but a <code>for</code> expression with an <code>if</code> can produce an object with zero or one key, and <code>merge</code> glues it on:</p>
+@@snip:modules/aws/least-privilege-role/main.tf|  aws_conditions = merge(|  )@@
+<p><b>Trick 2: one list, three optional trust statements.</b> Each <code>[for _ in [1] : ... if cond]</code> yields a list of exactly one element when <code>cond</code> is true and an empty list otherwise. <code>concat</code> joins them:</p>
+@@snip:modules/aws/least-privilege-role/main.tf|  trust_statements = concat(|  )@@
+<p>Read the third element carefully. For GitHub the action is <code>sts:AssumeRoleWithWebIdentity</code> (not <code>AssumeRole</code>), the principal is <code>Federated</code>, and the condition pins both <code>aud</code> and <code>sub</code>. Pinning <code>aud</code> stops a token minted for some other service from being replayed here.</p>
+<p><b>Trick 3: the policy statements</b> use the same optional-key pattern for <code>Condition</code>:</p>
+@@snip:modules/aws/least-privilege-role/main.tf|  policy_statements = [for s in var.statements : merge(|  )]@@
+
+<h3>The resource, and a precondition</h3>
+@@snip:modules/aws/least-privilege-role/main.tf|resource "aws_iam_role" "this" {|}@@
+<p>Validation blocks can only look at one variable (in older Terraform, which this module supports back to 1.7). "At least one trust source must be set" spans three variables, so it lives in a <code>precondition</code> on the resource. Preconditions can be asserted in tests via <code>expect_failures</code>, as you will see.</p>
+</section>
+
+<section id="aws-more">
+<h2><span class="num">05</span>AWS: boundary and provider</h2>
+<h3>The permissions boundary</h3>
+<p>A role that can write its own policies can give itself anything. A boundary closes that door: it caps what the role could ever be granted, <i>and</i> it denies the actions used to escape the cap.</p>
+@@snip:modules/aws/permissions-boundary/main.tf|  privilege_escalation_actions = [|  ]@@
+<p>Each of these lets a principal widen its own power. <code>iam:PutRolePolicy</code> writes an inline policy, <code>iam:CreatePolicyVersion</code> edits a managed one, <code>iam:UpdateAssumeRolePolicy</code> changes who can become the role, and <code>iam:DeleteRolePermissionsBoundary</code> removes the ceiling itself. Because an explicit Deny wins over any Allow, putting these in the boundary makes them unreachable even if the role's own policy allows them.</p>
+<p>The optional region lock uses <code>NotAction</code> so global services (IAM, STS, Route 53 and similar) keep working while regional calls outside your list are denied.</p>
+<div class="callout warn"><b class="t">Limit</b><p>A boundary only binds roles it is attached to. Nothing here stops someone creating a role <i>without</i> one. Closing that gap needs an organisation-level control (an SCP requiring the boundary on role creation), which is out of scope for this repo and listed as such.</p></div>
+
+<h3>The OIDC provider</h3>
+<p>One small resource: the GitHub issuer URL and the accepted audience <code>sts.amazonaws.com</code>. It trusts nobody by itself. The role's trust policy does the trusting. There is exactly one per account, so the example makes it a separate module you can skip if your account already has it.</p>
+@@file:modules/aws/github-oidc-provider/main.tf@@
+</section>
+
+<section id="gcp">
+<h2><span class="num">06</span>GCP modules</h2>
+<h3>service-account</h3>
+<p>The module creates the service account and binds project roles to it. There is no <code>google_service_account_key</code> resource, on purpose: the missing feature is the feature.</p>
+@@snip:modules/gcp/service-account/variables.tf|variable "role_bindings" {|}@@
+<p>Two validations. The first checks the role name shape (predefined, project custom, or organisation custom). The second is a <b>denylist</b>: the three primitive roles plus roles that let a holder escalate. For example <code>roles/iam.serviceAccountTokenCreator</code> granted at project level lets the holder impersonate <i>every</i> service account in the project. A denylist is weaker than an allowlist, because new dangerous roles appear over time. The README says so.</p>
+<p>Roles can carry an IAM <b>condition</b> (a CEL expression), so you can grant <code>storage.objectAdmin</code> only on one bucket's objects:</p>
+@@snip:modules/gcp/service-account/main.tf|resource "google_project_iam_member" "this" {|}@@
+<p>The <code>for_each</code> key is <code>role|condition-title</code>, so the same role can appear twice with different conditions. Humans get access by <i>impersonation</i> (<code>serviceAccountTokenCreator</code> on that one service account only), which is auditable and leaves no key to leak.</p>
+
+<h3>workload-identity-github</h3>
+<p>This is the GCP twin of the AWS OIDC role. The security-critical line is the attribute condition, built in a <code>locals</code> block:</p>
+@@snip:modules/gcp/workload-identity-github/main.tf|locals {|}@@
+<p>Notice the order: owner first, then repository, then optional ref. For repository <code>example-org/app</code> on <code>refs/heads/main</code> it renders as:</p>
+<pre class="term">assertion.repository_owner == 'example-org' &amp;&amp; assertion.repository in ['example-org/app'] &amp;&amp; assertion.ref in ['refs/heads/main']</pre>
+<p>A <code>precondition</code> on the pool also checks that every allowed repository starts with <code>github_owner/</code>, so a typo cannot widen the trust to another organisation.</p>
+@@snip:modules/gcp/workload-identity-github/main.tf|resource "google_service_account_iam_member" "workload_identity_user" {|}@@
+<p>Each repository gets its own binding. The member is a <code>principalSet</code> keyed on <code>attribute.repository/&lt;owner/name&gt;</code>, which means "any federated identity whose repository attribute equals this", and nothing broader.</p>
+</section>
+
+<section id="tests">
+<h2><span class="num">07</span>terraform test: proving the refusals</h2>
+<p>Terraform has a built-in test runner (<code>terraform test</code>, 1.6+; mock providers 1.7+). Test files end in <code>.tftest.hcl</code> and contain <code>run</code> blocks. Each run plans (or applies) the module with some variables and then checks <code>assert</code> conditions.</p>
+
+<h3>Mock providers: testing with no cloud</h3>
+@@snip:modules/aws/least-privilege-role/tests/role.tftest.hcl|mock_provider "aws" {}@@
+<p>That one line replaces the real AWS provider with a fake that answers every call with generated data. No credentials, no account, no network call to AWS. The module code under test is unchanged.</p>
+
+<h3>Positive tests: assert on the rendered policy</h3>
+@@snip:modules/aws/least-privilege-role/tests/role.tftest.hcl|run "github_oidc_pins_audience_and_subject" {|}@@
+<p>The test decodes the trust policy JSON and checks the exact <code>sub</code> and <code>aud</code>. This is only possible because the module uses <code>jsonencode</code>: the value is fully known at plan time.</p>
+
+<h3>Negative tests: assert that bad input is refused</h3>
+@@snip:modules/aws/least-privilege-role/tests/role.tftest.hcl|run "rejects_wildcard_action" {|}@@
+<p><code>expect_failures</code> flips the meaning: the run <i>passes only if</i> that variable's validation fails. A silent regression (someone weakens the regex) turns this test red. These are the most valuable tests in the repo, because they guard the promise the whole project makes.</p>
+
+<h3>Plan versus apply, and unknown values</h3>
+<p>At plan time some values are <i>unknown</i> until creation, such as the ARN AWS assigns. A <code>command = plan</code> assertion that depends on an unknown value fails with "Condition expression could not be evaluated at this time". The GCP test hit this: the binding's <code>member</code> embeds the pool's computed name. The fix is to apply against the mock, still with no cloud:</p>
+@@snip:modules/gcp/workload-identity-github/tests/wif.tftest.hcl|# member embeds|}@@
+<p>Rule of thumb: prefer <code>plan</code> (faster, closer to what reviewers see), and use <code>apply</code> against a mock only when you must read a computed value.</p>
+
+<h3>What you can run</h3>
+<pre class="term"><span class="c"># one module</span>
+cd modules/aws/least-privilege-role
+terraform init -backend=false
+terraform test
+
+<span class="c"># everything</span>
+make test</pre>
+</section>
+
+<section id="gate">
+<h2><span class="num">08</span>The policy gate</h2>
+<p>Module validation only protects people who use the modules. The gate protects the repo from <i>anything</i>. It reads the JSON that <code>terraform show -json</code> produces for a plan and checks the IAM it would create. It is plain Python with no dependencies, so it runs anywhere.</p>
+
+<h3>Generating a plan with no cloud account</h3>
+@@file:scripts/plan-json.sh@@
+<p>Fake credentials are enough because planning a <i>create</i> of these resources does not call the cloud API. For AWS the provider is told to skip credential and account checks (an <code>offline</code> variable the examples define); for Google an environment variable supplies a dummy token.</p>
+
+<h3>The rules</h3>
+<div class="tablewrap"><table>
+<thead><tr><th>Rule</th><th>Rejects</th><th>Why it matters</th></tr></thead>
+<tbody>
+<tr><td>IAM-000</td><td>Policy unknown at plan time</td><td>Fail closed: if the gate cannot read it, it cannot approve it.</td></tr>
+<tr><td>IAM-001</td><td>Wildcard action in an Allow</td><td>The core least-privilege rule.</td></tr>
+<tr><td>IAM-002</td><td>Bare <code>*</code> resource in an Allow</td><td>Action scoping without resource scoping still grants everything of that type.</td></tr>
+<tr><td>IAM-003</td><td><code>NotAction</code> in an Allow</td><td>"Everything except X" is a wildcard in disguise.</td></tr>
+<tr><td>IAM-004</td><td><code>*</code> as a trust principal</td><td>Anyone can assume the role.</td></tr>
+<tr><td>IAM-005</td><td>Account-root trust</td><td>Delegates to every principal in that account.</td></tr>
+<tr><td>IAM-006</td><td>OIDC trust with no exact <code>sub</code></td><td>Any repository on GitHub could assume it.</td></tr>
+<tr><td>IAM-007</td><td>GCP owner, editor, viewer</td><td>Primitive roles are the wildcard of GCP.</td></tr>
+<tr><td>IAM-008</td><td><code>allUsers</code>, <code>allAuthenticatedUsers</code></td><td>Public to the internet, or to anyone with a Google login.</td></tr>
+<tr><td>IAM-009</td><td>Service account keys, IAM access keys</td><td>Long-lived credentials.</td></tr>
+</tbody></table></div>
+
+<p>Deny statements are deliberately not checked: the boundary module uses <code>iam:*</code> style denies, and wide denies are safe.</p>
+
+<h3>One rule, read closely</h3>
+@@snip:policy/check_plan.py|def check_trust_policy|@@
+<p>Each rule yields <code>Violation</code> objects. Generators keep the code flat: a statement can break several rules at once and all of them are reported.</p>
+
+<h3>Test the tester</h3>
+<p>A gate that never fails is worse than no gate, because it gives false comfort. Two defences:</p>
+<ol>
+  <li><b>Unit tests</b> (<code>policy/tests/test_check_plan.py</code>) build synthetic plans and assert which rule fires, including cases that must <i>pass</i>, such as Deny statements with wildcards.</li>
+  <li><b>A must-fail fixture.</b> This Terraform is deliberately terrible:</li>
+</ol>
+@@snip:policy/fixtures/bad/main.tf|resource "aws_iam_policy" "admin" {|}@@
+<p>The gate script plans the fixture and requires every rule except IAM-000 and IAM-003 to appear in the output:</p>
+@@file:scripts/policy-gate.sh@@
+<p>If a refactor silently disables a rule, the loop at the bottom fails the build. The fixture is planned but never applied.</p>
+<div class="callout"><b class="t">A finding the gate really made</b><p>The first version of the AWS example passed the provider's computed ARN into the trust policy. The gate returned <code>IAM-000: assume_role_policy is not known at plan time</code>. Fail-closed did its job: that policy genuinely could not be reviewed. The example now builds the (deterministic) ARN from the account ID, so reviewers see the real policy in the plan.</p></div>
+</section>
+
+<section id="static">
+<h2><span class="num">09</span>fmt, validate, tflint, checkov</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Tool</th><th>Catches</th><th>Does not catch</th></tr></thead>
+<tbody>
+<tr><td><code>terraform fmt -check</code></td><td>Style drift, noisy diffs.</td><td>Anything semantic.</td></tr>
+<tr><td><code>terraform validate</code></td><td>Syntax, wrong attribute names, type errors.</td><td>Whether the config is <i>safe</i> or accepted by the cloud API.</td></tr>
+<tr><td><code>tflint</code></td><td>Unused variables, missing types, deprecated syntax, provider-specific mistakes (AWS and Google rulesets).</td><td>Security posture.</td></tr>
+<tr><td><code>checkov</code></td><td>Known-bad patterns from a large public rule library.</td><td>Your own business rules, which is why <code>check_plan.py</code> exists.</td></tr>
+</tbody></table></div>
+
+<h3>Does the linter actually bite?</h3>
+<p>While building this, tflint ran clean on the first try. A clean result from a tool proves nothing until you have watched it fail. Dropping a file with an untyped, unused variable into a copy of a module produced two warnings immediately, so the config was live. The Makefile passes the config path explicitly so there is no doubt which rulesets apply to each directory:</p>
+<pre class="term">tflint --config=$(CURDIR)/.tflint.hcl --chdir=$$d</pre>
+
+<h3>A justified suppression</h3>
+<p>Checkov rule <code>CKV_GCP_125</code> wanted a single <code>assertion.sub == '...'</code> in the provider's attribute condition. This repo uses <code>repository_owner</code> plus an exact repository list, which is equivalent or stricter, and the checker only recognises one shape. The suppression lives inline, next to the code, with the reason:</p>
+@@snip:modules/gcp/workload-identity-github/main.tf|checkov:skip|  # variable validation and asserted in tests/wif.tftest.hcl.@@
+<p>Suppress narrowly, in the place a reviewer will see it, and always write why. A global ignore list is where security rules go to die.</p>
+</section>
+
+<section id="ci">
+<h2><span class="num">10</span>CI and drift</h2>
+<h3>The pipeline</h3>
+<p>Six jobs run in parallel on every push and pull request. Each calls a <code>make</code> target, so what CI does and what you run on a laptop are the same command.</p>
+@@file:.github/workflows/ci.yml@@
+<p>Details worth noticing: <code>permissions: contents read</code> gives the workflow token the minimum; versions of Terraform and checkov are pinned so a new release cannot break or change results on its own; <code>terraform_wrapper: false</code> keeps raw exit codes; Dependabot proposes updates to actions and providers weekly.</p>
+
+<h3>Drift</h3>
+<p><b>Drift</b> is when live infrastructure differs from the code: someone clicked in a console, or another tool edited a role. Terraform can detect it with <code>plan -detailed-exitcode</code>, which exits 0 (in sync), 2 (changes) or 1 (error).</p>
+@@file:scripts/drift-check.sh@@
+<p>Drift detection needs real state and credentials, so the scheduled workflow is switched off by default and enabled with repository variables. When you enable it, use a <b>read-only</b> role: the job that detects drift should not be able to fix it.</p>
+</section>
+
+<section id="threats">
+<h2><span class="num">11</span>Threat model</h2>
+<p>A threat model answers four questions: what are we protecting, from whom, how could it go wrong, and what stops that. Here is the table from the README with the reasoning spelled out.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Threat</th><th>Control</th><th>Verified by</th></tr></thead>
+<tbody>
+<tr><td>A repository you do not own assumes the CI role</td><td>Exact <code>sub</code> and <code>aud</code> (AWS); owner plus exact repositories (GCP). Wildcards rejected.</td><td>Validation, tests, IAM-006</td></tr>
+<tr><td>A role grants far more than the job needs</td><td>Fully qualified actions, scoped resources, optional conditions</td><td>Validation, IAM-001/002/003</td></tr>
+<tr><td>Anyone can become the role</td><td>Named role or user ARNs only; no <code>*</code>, no account root; optional MFA and external ID</td><td>Validation, IAM-004/005</td></tr>
+<tr><td>A role escalates to admin</td><td>Boundary denies policy writes and boundary removal; GCP escalation roles refused</td><td>Boundary tests, validation, IAM-007</td></tr>
+<tr><td>A long-lived key leaks</td><td>Modules never create one; plans containing one fail</td><td>IAM-009</td></tr>
+<tr><td>Public GCP exposure</td><td><code>allUsers</code> refused</td><td>Validation, IAM-008</td></tr>
+<tr><td>Someone changes a role outside Terraform</td><td>Scheduled drift plan</td><td><code>drift-check.sh</code> (when configured)</td></tr>
+<tr><td>The tooling itself is tampered with</td><td>Pinned versions, Dependabot, minimal workflow token</td><td><code>ci.yml</code></td></tr>
+</tbody></table></div>
+<p><b>Out of scope, stated plainly:</b> protecting Terraform state (use an encrypted remote backend with tight access), organisation-level guardrails such as SCPs, the data-plane permissions inside services, and a compromised CI runner (these controls limit blast radius, they do not make a hostile runner safe).</p>
+<p><b>Residual risks:</b> a role is only as narrow as the resources you list; <code>pull_request</code> subjects are broad; the GCP escalation list is a denylist and will age.</p>
+</section>
+
+<section id="lessons">
+<h2><span class="num">12</span>What went wrong while building</h2>
+<p>Real mistakes are the most useful part of any build. Each of these happened and each has a lesson that transfers.</p>
+<dl class="qa">
+<dt>1. A test fixture used an invalid service account ID.</dt>
+<dd>The module was fine; the fake email <code>ci@...</code> was too short for the Google provider's own regex, which runs at plan time even under a mock. <b>Lesson:</b> mocks do not turn off the provider's schema validation, so fixtures need realistic values.</dd>
+
+<dt>2. A plan-time assertion failed on an unknown value.</dt>
+<dd>See section 07. <b>Lesson:</b> know what is known at plan time, and use <code>apply</code> against a mock when you need computed values.</dd>
+
+<dt>3. The policy gate rejected my own example.</dt>
+<dd>The trust policy depended on a computed ARN. <b>Lesson:</b> fail-closed gates find real review gaps. The fix improved the example, rather than weakening the gate.</dd>
+
+<dt>4. The gate script failed even though the gate worked.</dt>
+<dd>A pipeline of <code>checker | grep -q</code> under <code>set -o pipefail</code> failed because <code>grep -q</code> exits early and the checker (which exits 1 on violations) returned non-zero. <b>Lesson:</b> capture output once into a variable, then grep it. Exit codes in pipelines are subtle.</dd>
+
+<dt>5. A linter reported "clean" and I did not believe it.</dt>
+<dd>I fed it a deliberately bad file and watched it complain. <b>Lesson:</b> a check you have never seen fail is not yet evidence.</dd>
+
+<dt>6. checkov flagged a secure design.</dt>
+<dd>Its rule only understood one syntax. <b>Lesson:</b> understand the rule's intent, then either satisfy it or suppress it locally with a written reason.</dd>
+</dl>
+</section>
+
+<section id="limits">
+<h2><span class="num">13</span>What this does not prove</h2>
+<ul>
+  <li><b>No real apply.</b> A mock accepts things AWS or GCP might reject (account limits, eventual consistency, a policy size limit, a provider quirk). Plan-level confidence is not apply-level confidence. The next step for anyone adopting this is an end-to-end test in a sandbox account, for example with Terratest or a scripted apply and destroy.</li>
+  <li><b>The policy gate sees what the plan sees.</b> It cannot evaluate IAM conditions semantically, or know what a custom role contains.</li>
+  <li><b>Static rules are not a full analysis.</b> A role can be least-privilege per action and still chain with another role into an escalation path. That is a graph problem, and a different class of tool.</li>
+  <li><b>No organisation controls.</b> Nothing here forces other people to use the boundary.</li>
+</ul>
+</section>
+
+<section id="practice">
+<h2><span class="num">14</span>Hands-on exercises</h2>
+<p>Learn by breaking it. Clone the repo and try these in order. You need Terraform 1.7 or newer; the full suite also uses tflint, checkov and Python 3.</p>
+<pre class="term">git clone https://github.com/Venkatakrishnan-Ramesh/iam-as-code
+cd iam-as-code</pre>
+
+<details open><summary>1. Watch a refusal happen</summary>
+<p>In <code>modules/aws/least-privilege-role/tests/role.tftest.hcl</code>, change a statement's action in the shared <code>variables</code> block from <code>s3:GetObject</code> to <code>s3:*</code> and run <code>terraform test</code>. Read the error text. Then explain, in one sentence, which of the four validations fired and why.</p></details>
+
+<details><summary>2. Make a test lie, then catch it</summary>
+<p>Loosen the validation regex for actions in <code>variables.tf</code> so <code>s3:Get*</code> is accepted. Run the tests: <code>rejects_service_prefix_wildcard</code> should fail. This is the safety net doing its job. Revert.</p></details>
+
+<details><summary>3. Read a real plan</summary>
+<pre class="term">scripts/plan-json.sh examples/aws
+jq '.resource_changes[] | {address, actions: .change.actions}' examples/aws/plan.json</pre>
+<p>Find the role's <code>assume_role_policy</code> in the JSON and confirm the <code>sub</code> matches the example's repository and branch.</p></details>
+
+<details><summary>4. Trigger every rule</summary>
+<pre class="term">scripts/plan-json.sh policy/fixtures/bad
+python3 policy/check_plan.py policy/fixtures/bad/plan.json</pre>
+<p>Match each printed violation to the resource in <code>fixtures/bad/main.tf</code> that caused it.</p></details>
+
+<details><summary>5. Add a rule, test first</summary>
+<p>Add rule <code>IAM-010</code>: reject an Allow of <code>iam:PassRole</code> on resource <code>*</code>. Write the failing unit test in <code>policy/tests/test_check_plan.py</code> first, watch it fail, implement the rule, watch it pass, then extend <code>fixtures/bad/main.tf</code> and the rule list in <code>scripts/policy-gate.sh</code>. You have now done the whole loop this repo uses.</p></details>
+
+<details><summary>6. Break the trust policy on purpose</summary>
+<p>In <code>examples/aws/main.tf</code>, change the OIDC subject to <code>repo:example-org/*:ref:refs/heads/main</code> and run <code>scripts/plan-json.sh examples/aws</code>. Which layer stops you, and what would have caught it if that layer did not exist?</p></details>
+
+<details><summary>7. Stretch: go to a real account</summary>
+<p>Create a throwaway AWS account or GCP project, apply <code>examples/aws</code> or <code>examples/gcp</code> with your own repository and account ID, and try to assume the role from a real workflow. Then try from a different repository and watch it fail. Destroy everything afterwards.</p></details>
+</section>
+
+<section id="glossary">
+<h2><span class="num">15</span>Glossary and reading</h2>
+<dl class="qa">
+<dt>Principal</dt><dd>The identity making a request: user, role, service, workload.</dd>
+<dt>Trust policy</dt><dd>AWS policy on a role stating who may assume it.</dd>
+<dt>Identity policy</dt><dd>Policy attached to a principal stating what it may do.</dd>
+<dt>Permissions boundary</dt><dd>A ceiling on what an identity policy can effectively grant.</dd>
+<dt>OIDC federation</dt><dd>Exchanging a signed identity token from a trusted issuer for short-lived cloud credentials.</dd>
+<dt>Claim</dt><dd>A field inside a token, such as <code>sub</code>, <code>aud</code>, <code>repository</code>, <code>ref</code>.</dd>
+<dt>Workload Identity Federation</dt><dd>GCP's name for the same idea: pool, provider, and impersonation of a service account.</dd>
+<dt>Plan-time unknown</dt><dd>A value Terraform cannot compute until resources exist (for example a generated ARN).</dd>
+<dt>Mock provider</dt><dd>A test double for a Terraform provider that returns generated data.</dd>
+<dt>Fail closed</dt><dd>When unsure, deny. The gate rejects policies it cannot read.</dd>
+<dt>Drift</dt><dd>Live infrastructure that no longer matches its code.</dd>
+</dl>
+
+<h3>Primary documentation</h3>
+<ul>
+  <li><a href="https://developer.hashicorp.com/terraform/language/tests">Terraform: tests</a> (<code>run</code>, <code>assert</code>, <code>expect_failures</code>, mock providers)</li>
+  <li><a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html">AWS: policy evaluation logic</a> (how Allow, Deny and boundaries combine)</li>
+  <li><a href="https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/about-security-hardening-with-openid-connect">GitHub: OIDC hardening</a> (the <code>sub</code> claim formats)</li>
+  <li><a href="https://cloud.google.com/iam/docs/workload-identity-federation">Google Cloud: Workload Identity Federation</a></li>
+</ul>
+</section>
+
+</main>
+</div>
+
+<footer>
+  iam-as-code &middot; MIT licensed &middot; generated by <code>docs/build.py</code> from <code>docs/template.html</code> and the repo's own source files.<br>
+  Run <code>make docs</code> after changing code to refresh the excerpts.
+</footer>
+
+<script>
+(function () {
+  var links = [].slice.call(document.querySelectorAll('nav.toc a'));
+  var map = {};
+  links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+  if (!('IntersectionObserver' in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting && map[e.target.id]) {
+        links.forEach(function (l) { l.classList.remove('on'); });
+        map[e.target.id].classList.add('on');
+      }
+    });
+  }, { rootMargin: '-10% 0px -80% 0px' });
+  document.querySelectorAll('main section[id]').forEach(function (s) { io.observe(s); });
+})();
+</script>
+</body>
+</html>

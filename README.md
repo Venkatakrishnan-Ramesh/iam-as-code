@@ -108,6 +108,10 @@ do not make a compromised CI runner safe.
 subjects let any PR workflow in that repo assume the role, so use them only for read-only roles;
 the GCP escalation-role list is a denylist and will not cover every dangerous role.
 
+## Learn it
+
+A detailed walkthrough lives in [`docs/`](docs/index.html) and is published with GitHub Pages: IAM concepts, every module explained line by line, how the tests and the policy gate work, mistakes made while building, and hands-on exercises. Rebuild it with `make docs`; CI fails if it is stale.
+
 ## Layout
 
 ```
@@ -116,6 +120,7 @@ examples/aws   examples/gcp    root modules used by validate, lint, scan and the
 policy/        check_plan.py, unit tests, bad fixture
 scripts/       plan-json.sh, policy-gate.sh, drift-check.sh
 .github/       ci.yml, drift.yml, dependabot.yml
+docs/          learning guide (template.html + build.py -> index.html)
 ```
 
 ## License
